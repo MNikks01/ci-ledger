@@ -1,0 +1,91 @@
+x-hardened: &hardened
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  restart: unless-stopped
+  stop_grace_period: 20s
+
+x-api: &api
+  <<: *hardened
+  build: { context: ., dockerfile: apps/api/Dockerfile }
+  depends_on:
+    postgres: { condition: service_healthy }
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: ciledger
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ciledger
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ciledger"]
+      interval: 5s
+      retries: 10
+    restart: unless-stopped
+
+  api:
+    <<: *api
+    environment:
+      DATABASE_URL: postgres://ciledger:${POSTGRES_PASSWORD}@postgres:5432/ciledger
+      RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-600}
+      CONNECT_RATE_LIMIT_PER_MINUTE: ${CONNECT_RATE_LIMIT_PER_MINUTE:-10}
+      SECRET_KEY: ${SECRET_KEY:?set SECRET_KEY in .env (openssl rand -base64 32)}
+      GITHUB_API_URL: ${GITHUB_API_URL:-}
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
+      SENTRY_DSN: ${SENTRY_DSN:-}
+      APP_ENV: ${APP_ENV:-development}
+      GIT_SHA: ${GIT_SHA:-}
+    ports: ["${API_PORT:-3000}:3000"]
+
+  worker:
+    <<: *api
+    command: ["node", "dist/worker.js"]
+    environment:
+      DATABASE_URL: postgres://ciledger:${POSTGRES_PASSWORD}@postgres:5432/ciledger
+      SECRET_KEY: ${SECRET_KEY:?set SECRET_KEY in .env (openssl rand -base64 32)}
+      GITHUB_API_URL: ${GITHUB_API_URL:-}
+      SYNC_INTERVAL_MS: ${SYNC_INTERVAL_MS:-600000}
+      BACKFILL_DAYS: ${BACKFILL_DAYS:-60}
+      GITHUB_REQUEST_RESERVE: ${GITHUB_REQUEST_RESERVE:-500}
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-4}
+      SENTRY_DSN: ${SENTRY_DSN:-}
+      APP_ENV: ${APP_ENV:-development}
+      GIT_SHA: ${GIT_SHA:-}
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9091/healthz"]
+      interval: 30s
+
+  web:
+    <<: *hardened
+    build: { context: ., dockerfile: apps/web/Dockerfile }
+    environment:
+      API_URL: http://api:3000
+      # The team's API key; the web app sends it server-side only. Create one with: docker compose exec api node dist/keys.js web
+      WEB_API_KEY: ${WEB_API_KEY:-}
+    ports: ["${WEB_PORT:-3001}:3001"]
+    tmpfs: [/app/apps/web/.next/cache]
+    depends_on:
+      api: { condition: service_healthy }
+
+  # Stands in for GitHub in demos and CI, with a made-up organisation. The .env lines that use it are in .env.example.
+  fake-github:
+    <<: *hardened
+    build: { context: ., dockerfile: apps/api/Dockerfile }
+    command: ["node", "dist/dev/fake-github.js"]
+    profiles: [demo]
+    ports: ["127.0.0.1:${FAKE_PORT:-4100}:4100"]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4100/healthz"]
+      interval: 10s
+
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    profiles: [monitoring]
+    volumes: ["./ops/prometheus:/etc/prometheus:ro"]
+    ports: ["${PROMETHEUS_PORT:-9090}:9090"]
+    depends_on: [api, worker]
+
+volumes:
+  pgdata:

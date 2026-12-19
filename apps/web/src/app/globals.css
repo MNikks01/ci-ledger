@@ -1,0 +1,16 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: light dark;
+  --series: #257de0;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --series: #338ced;
+  }
+}
+
+body {
+  @apply bg-white text-zinc-900 antialiased dark:bg-zinc-950 dark:text-zinc-100;
+}

@@ -1,0 +1,13 @@
+groups:
+  - name: latency
+    rules:
+      - record: route:http_request_duration_seconds:p95_5m
+        expr: histogram_quantile(0.95, sum by (le, route) (rate(http_request_duration_seconds_bucket[5m])))
+      - record: route:http_request_duration_seconds:p99_5m
+        expr: histogram_quantile(0.99, sum by (le, route) (rate(http_request_duration_seconds_bucket[5m])))
+      - record: job:http_requests:error_ratio_5m
+        expr: sum by (job) (rate(http_request_duration_seconds_count{status_code=~"5.."}[5m])) / clamp_min(sum by (job) (rate(http_request_duration_seconds_count[5m])), 1e-9)
+  - name: github
+    rules:
+      - record: github:read_failure_ratio_15m
+        expr: sum(rate(github_reads_total{status="failed"}[15m])) / clamp_min(sum(rate(github_reads_total[15m])), 1e-9)
