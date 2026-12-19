@@ -20,7 +20,7 @@ jobs:
       DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
       NEXT_TELEMETRY_DISABLED: "1"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with: { node-version: 24, cache: pnpm }
@@ -40,7 +40,7 @@ jobs:
     # Actions sets GITHUB_API_URL to the real GitHub, and Compose would prefer it to the stand-in's address in .env.
     defaults: { run: { shell: "env -u GITHUB_API_URL bash -e {0}" } }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Start the stack
         run: |
           {
@@ -94,7 +94,7 @@ jobs:
     strategy:
       matrix: { app: [api, web] }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: docker build -f apps/${{ matrix.app }}/Dockerfile -t ci-ledger-${{ matrix.app }}:${{ github.sha }} .
       - name: Scan image (Trivy, fail on fixable HIGH/CRITICAL)
         run: docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD/.trivyignore:/.trivyignore:ro" aquasec/trivy:0.69.3 image --ignorefile /.trivyignore --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed ci-ledger-${{ matrix.app }}:${{ github.sha }}
